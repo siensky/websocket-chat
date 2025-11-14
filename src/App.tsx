@@ -4,8 +4,10 @@ import { io } from "socket.io-client";
 type ChatMessage = {
   sender: string;
   message: { input: string };
+  timeStamp: string;
+  file?: string; // base64-data
+  fileName?: string; // filnamn
 };
-// Skapa socket-anslutning vid start av appen
 const socket = io("wss://api.leetcode.se", {
   path: "/fos25",
 });
@@ -47,13 +49,31 @@ function App() {
     };
   }, [submitted, chatRoom]);
   const emitEvent = () => {
-    if (!input.trim()) return; // Skicka inte tomma meddelanden
+    if (!input.trim()) return;
     const message: ChatMessage = {
       sender: userName,
       message: { input },
+      timeStamp: new Date().toLocaleString("sv-SE", {
+        dateStyle: "short",
+        timeStyle: "short",
+      }),
     };
     socket.emit(chatRoom, JSON.stringify(message));
     setMessages((prev) => [...prev, message]);
+    // :tada: Konfetti
+    if (input.toLowerCase().includes("grattis")) {
+      import("canvas-confetti").then((confetti) => {
+        confetti.default({
+          particleCount: 120,
+          spread: 70,
+          startVelocity: 45,
+          gravity: 0.8,
+          ticks: 200,
+          colors: ["#f545b2ff", "#FF4081", "#ff00e6ff", "#ff00ccff"],
+          origin: { y: 0.6 },
+        });
+      });
+    }
     setInput("");
   };
 
