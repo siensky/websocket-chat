@@ -11,42 +11,27 @@ type ChatMessage = {
 const socket = io("wss://api.leetcode.se", {
   path: "/fos25",
 });
+
 function App() {
-  // === Setup-steg ===
-  const [chatRoom, setChatRoom] = useState(
-    localStorage.getItem("chatRoom") || ""
-  );
-  const [userName, setUserName] = useState(
-    localStorage.getItem("userName") || ""
-  );
-  const [submitted, setSubmitted] = useState(
-    () =>
-      !!(localStorage.getItem("userName") && localStorage.getItem("chatRoom"))
-  );
-  // === Chat-state ===
-  // connection status is available from socket but not displayed currently
+  const [chatRoom, setChatRoom] = useState("");
+  const [userName, setUserName] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    try {
-      const raw = localStorage.getItem("messages");
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
-  // connectionStatus could be used for UI; keep state only for now
-  // === LocalStorage för användare, rum och meddelanden ===
-  useEffect(() => {
-    localStorage.setItem("userName", userName);
-    localStorage.setItem("chatRoom", chatRoom);
-  }, [userName, chatRoom]);
-  useEffect(() => {
-    localStorage.setItem("messages", JSON.stringify(messages));
-  }, [messages]);
-  // === Socket-hantering ===
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const connectionStatus = connected ? "Connected" : "Disconnected";
+
   useEffect(() => {
     if (!submitted) return;
-    // (Optional) socket connect/disconnect handlers could be added here
+
+    // När en anslutning har upprättats
+    socket.on("connect", () => {
+      setConnected(true);
+    });
+    // När anslutningen har avslutats
+    socket.on("disconnect", () => {
+      setConnected(false);
+    });
     // Ta emot meddelanden
     socket.on(chatRoom, (data: string) => {
       try {
@@ -63,30 +48,6 @@ function App() {
       socket.off(chatRoom);
     };
   }, [submitted, chatRoom]);
-  // === Filuppladdning ===
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = e.target.files?.[0];
-    if (!selectedFile) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const fileData = reader.result as string;
-      const fileName = selectedFile.name;
-      const message: ChatMessage = {
-        sender: userName,
-        message: { input: `:paperclip: Bifogad fil: ${fileName}` },
-        timeStamp: new Date().toLocaleString("sv-SE", {
-          dateStyle: "short",
-          timeStyle: "short",
-        }),
-        file: fileData,
-        fileName,
-      };
-      socket.emit(chatRoom, JSON.stringify(message));
-      setMessages((prev) => [...prev, message]);
-    };
-    reader.readAsDataURL(selectedFile);
-  };
-  // === Skicka textmeddelande ===
   const emitEvent = () => {
     if (!input.trim()) return;
     const message: ChatMessage = {
@@ -115,77 +76,37 @@ function App() {
     }
     setInput("");
   };
-  // === Setup-sida före chatten ===
+
   if (!submitted) {
     return (
       <div className="setup-container">
-        <h2 id="choose-text">Välj chatrum och användarnamn</h2>
-        <div className="setup-input-container">
-          <input
-            type="text"
-            placeholder="Chatrum..."
-            value={chatRoom}
-            onChange={(e) => setChatRoom(e.target.value)}
-          />
-          <input
-            type="text"
-            placeholder="Användarnamn..."
-            value={userName}
-            onChange={(e) => setUserName(e.target.value)}
-          />
-          <button
-            id="sendButton"
-            onClick={() => {
-              if (chatRoom && userName) {
-                setSubmitted(true);
-              }
-            }}
-          >
-            Starta chatt
-          </button>
-        </div>
+        <h2>Välj chatrum och användarnamn</h2>
+        <input
+          type="text"
+          placeholder="Chatrum..."
+          value={chatRoom}
+          onChange={(e) => setChatRoom(e.target.value)}
+        />
+        <input
+          type="text"
+          placeholder="Användarnamn..."
+          value={userName}
+          onChange={(e) => setUserName(e.target.value)}
+        />
+        <button
+          onClick={() => {
+            if (chatRoom && userName) setSubmitted(true);
+          }}
+        >
+          Starta chatt
+        </button>
       </div>
     );
   }
-  // === Själva chatten ===
+
   return (
-    <div className="app-container">
-      {/* Serverlistan till vänster */}
-      <div className="server-list">
-        {["A", "B", "+"].map((server) => (
-          <div
-            key={server}
-            className={`server-icon ${chatRoom === server ? "active" : ""}`}
-            onClick={() => {
-              if (server === "+") {
-                const newRoom = prompt("Ange ett annat chattrum:");
-                if (newRoom) {
-                  setMessages([]); // rensar texten när man byter chatten
-                  setChatRoom(newRoom);
-                }
-              } else {
-                if (chatRoom !== server) {
-                  setMessages([]);
-                  setChatRoom(server);
-                }
-              }
-            }}
-          >
-            {server}
-          </div>
-        ))}
-      </div>
+    <>
       <div id="messages-container">
-        {/* Gruppnamn överst */}
-        <div className="group-header">
-          <input
-            type="text"
-            value={chatRoom}
-            onChange={(e) => setChatRoom(e.target.value)}
-            placeholder="Skriv gruppnamn..."
-          />
-        </div>
-        {/* Meddelandelista */}
         <div id="chat-messages">
           {messages.map((message, index) => (
             <div
@@ -194,24 +115,11 @@ function App() {
                 message.sender === userName ? "sent" : "received"
               }`}
             >
-              <div className="message-header">
-                <strong>{message.sender}</strong>
-                <span className="timestamp">{message.timeStamp}</span>
-              </div>
+              <strong>{message.sender}</strong>
               <div>{message.message.input}</div>
-              {message.file && (
-                <a
-                  href={message.file}
-                  download={message.fileName}
-                  className="file-link"
-                >
-                  :arrow_down: Ladda ner {message.fileName}
-                </a>
-              )}
             </div>
           ))}
         </div>
-        {/* Inputfält + knappar */}
         <div className="input-container">
           <input
             type="text"
@@ -220,24 +128,12 @@ function App() {
             onKeyDown={(e) => e.key === "Enter" && emitEvent()}
             placeholder="Skriv ett meddelande..."
           />
-          <input
-            type="file"
-            id="fileInput"
-            style={{ display: "none" }}
-            onChange={handleFileUpload}
-          />
-          <button
-            id="fileLogo"
-            onClick={() => document.getElementById("fileInput")?.click()}
-          >
-            :paperclip:
-          </button>
           <button id="sendButton" onClick={emitEvent}>
             Skicka
           </button>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 export default App;
